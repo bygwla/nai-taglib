@@ -1,0 +1,14 @@
+{
+  "name": "nai-taglib",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "NovelAI 标签库：自动分类、检索、拼装提示词",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

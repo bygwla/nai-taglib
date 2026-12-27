@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>NovelAI 标签库</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐳</text></svg>" />
+<link rel="stylesheet" href="/style.css" />
+<style>
+  /* 跑图工作台：左栏提示词 + 中间大图 */
+  #runPane { display: flex !important; flex-direction: row !important; gap: 10px; padding: 10px; min-height: 0; flex: 1 1 auto; overflow: hidden; }
+  .runleft {
+    flex: 0 0 340px; width: 340px; display: flex; flex-direction: column; gap: 8px;
+    overflow: auto; padding-right: 4px; min-height: 0;
+    overscroll-behavior: contain;
+  }
+  /* 角色卡里的 textarea 滚到底后把滚轮交还给左栏，别把整栏"卡住" */
+  .rcc-text { overscroll-behavior: auto; }
+  .rl-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    position: sticky; top: 0; z-index: 3; padding: 4px 2px 6px;
+    background: linear-gradient(to bottom, var(--bg) 75%, transparent);
+  }
+  .rl-title { font-weight: 600; font-size: 14px; }
+  /* 余额条 */
+  .rl-acct {
+    flex: 0 0 auto; display: block;
+    padding: 7px 9px 8px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel); font-size: 11.5px; color: var(--muted);
+  }
+  .rl-acct b { color: var(--text); font-weight: 600; }
+  .rl-acct .ok { color: #7ee787; }
+  .rl-acct .warn { color: #e3b341; }
+  .rl-acct .bad { color: #e06c75; }
+
+  /* 额度柱状图 */
+  .acct-line { display: flex; align-items: baseline; gap: 6px; margin-top: 5px; }
+  .acct-line:first-child { margin-top: 0; }
+  .acct-name { flex: 0 0 auto; min-width: 52px; color: var(--muted); }
+  .acct-num { margin-left: auto; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .acct-bar {
+    position: relative; height: 6px; border-radius: 4px; margin-top: 4px;
+    background: rgba(255, 255, 255, .09); overflow: hidden;
+  }
+  .acct-bar > i {
+    display: block; height: 100%; border-radius: 4px;
+    background: linear-gradient(90deg, #35d0e0, #7ee787);
+    transition: width .35s ease;
+  }
+  .acct-bar.warn > i { background: linear-gradient(90deg, #e3b341, #f0a93b); }
+  .acct-bar.bad > i { background: linear-gradient(90deg, #e06c75, #d15660); }
+  .acct-foot { margin-top: 6px; font-size: 10.5px; color: var(--muted); line-height: 1.5; }
+  .acct-hint { margin-top: 5px; font-size: 10.5px; color: var(--muted); opacity: .85; line-height: 1.5; }
+  .acct-refresh { float: right; font-size: 10px; cursor: pointer; opacity: .7; }
+  .acct-refresh:hover { opacity: 1; }
+  /* 左栏折叠 */
+  .runleft.collapsed { display: none !important; }
+  .rl-expand {
+    flex: 0 0 auto; align-self: flex-start; width: 26px; height: 56px; padding: 0;
+    border-radius: 8px; border: 1px solid var(--line); background: var(--panel);
+    color: var(--muted); cursor: pointer; font-size: 11px;
+  }
+  .rl-expand:hover { color: var(--text); border-color: var(--accent); }
+
+  /* 角色卡片（对标 NAI 的 Character 面板） */
+  .rcc {
+    border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+    background: var(--panel); margin-bottom: 8px;
+  }
+  .rcc-head {
+    display: flex; align-items: center; gap: 4px; padding: 6px 8px;
+    background: rgba(129, 140, 248, .10); border-bottom: 1px solid var(--line);
+    cursor: pointer; user-select: none;
+  }
+  .rcc-sex { color: #c792ea; font-size: 13px; }
+  .rcc-name { font-size: 12.5px; font-weight: 600; flex: 1 1 auto; cursor: text; }
+  .rcc-name[contenteditable="true"] {
+    background: var(--bg-soft); border-radius: 4px; padding: 1px 4px;
+    outline: 1px solid var(--accent);
+  }
+  /* 单张角色卡折叠 */
+  .rcc.collapsed .rcc-tabs,
+  .rcc.collapsed .rcc-text,
+  .rcc.collapsed .rcc-pos-bwrap,
+  .rcc.collapsed .rcc-foot { display: none; }
+  .rcc.collapsed .rcc-head { border-bottom: 0; }
+  .rcc-caret { font-size: 9px; color: var(--muted); width: 12px; text-align: center; }
+  /* AI's Choice 模式下 x/y 也一起隐藏 */
+  .rcc-foot .xc.hide,
+  .rcc-foot .yc.hide { display: none; }
+  .rcc-btn {
+    background: transparent; border: 0; color: var(--muted); cursor: pointer;
+    width: 22px; height: 22px; border-radius: 5px; font-size: 12px; line-height: 1; padding: 0;
+  }
+  .rcc-btn:hover { background: rgba(255, 255, 255, .08); color: var(--text); }
+  .rcc-btn.del:hover { color: #e06c75; }
+  .rcc-btn.mute:hover { color: #e3b341; }
+  /* 暂时禁用：保留内容但不参与生成 */
+  .rcc.muted { opacity: .45; }
+  .rcc.muted .rcc-text { filter: grayscale(1); }
+  .rcc.muted .rcc-btn.mute { color: #e3b341; background: rgba(227, 179, 65, .15); }
+  .rcc-tabs { display: flex; gap: 2px; padding: 6px 8px 0; }
+  .rcc-tab {
+    background: transparent; border: 0; color: var(--muted); cursor: pointer;
+    font-size: 12px; padding: 5px 9px; border-radius: 6px 6px 0 0;
+  }
+  .rcc-tab.active { background: var(--bg-soft); color: var(--text); font-weight: 600; }
+  .rcc-text {
+    width: 100%; box-sizing: border-box; border: 0; resize: vertical;
+    background: var(--bg-soft); color: var(--text); font-family: inherit;
+    font-size: 13px; line-height: 1.55; padding: 9px 10px; min-height: 84px;
+    outline: none; display: block;
+  }
+  .rcc-text:focus { box-shadow: inset 0 0 0 1px var(--accent); }
+  .rcc-foot {
+    display: flex; gap: 6px; align-items: center; padding: 6px 8px;
+    border-top: 1px solid var(--line); flex-wrap: wrap;
+  }
+  .rcc-foot select, .rcc-foot input {
+    padding: 4px 7px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--bg-soft); color: var(--text); font-size: 11.5px; min-width: 0;
+  }
+  .rcc-foot .src { flex: 1 1 120px; }
+  .rcc-foot .xc { flex: 0 0 72px; }
+  /* 参数区：多列 + 勾选行 */
+  .rp-grid3 { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 6px; }
+  .rp-toggles {
+    display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0 2px;
+    font-size: 11.5px; color: var(--muted);
+  }
+  .rp-toggles .chk { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+  .rp-toggles .chk.off { opacity: .5; cursor: not-allowed; }
+  .rp-no { font-size: 9.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; }
+  /* 角色参考 */
+  .rp-ref-hint { font-size: 11px; color: var(--muted); line-height: 1.6; margin: 6px 0 8px; }
+  .rref {
+    display: flex; gap: 8px; align-items: flex-start; padding: 8px; margin-top: 8px;
+    border: 1px solid var(--line); border-radius: 9px; background: var(--bg-soft);
+  }
+  .rref img { width: 56px; height: 74px; object-fit: cover; border-radius: 6px; flex: 0 0 auto; background: #000; }
+  .rref-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .rref-body select {
+    width: 100%; padding: 4px 6px; border-radius: 6px; font-size: 11.5px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--text);
+  }
+  .rref-row { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+  .rref-row input[type="range"] { flex: 1 1 auto; min-width: 0; }
+  .rref-del {
+    flex: 0 0 auto; background: transparent; border: 0; color: var(--muted);
+    cursor: pointer; font-size: 13px; padding: 2px 4px; border-radius: 5px;
+  }
+  .rref-del:hover { color: #e06c75; background: rgba(224, 108, 117, .12); }
+
+  /* Position 模式切换（对标官网 Character Prompts 的 AI's Choice / Custom） */
+  .rp-posmode {
+    display: flex; align-items: center; gap: 4px; margin: 8px 8px 4px;
+    font-size: 11.5px; color: var(--muted);
+  }
+  .rp-posmode > span { flex: 0 0 auto; margin-right: 4px; }
+  .rp-pm {
+    flex: 1 1 auto; padding: 6px 4px; border-radius: 7px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--bg-soft); color: var(--muted);
+    font-size: 11.5px; font-weight: 600;
+  }
+  .rp-pm.on { background: rgba(53, 208, 224, .16); border-color: var(--accent); color: var(--text); }
+  .rcc-pos-bwrap.hide { display: none; }
+
+  /* 角色位置可视化 */
+  .rcc-pos {
+    position: relative; margin: 0 8px 8px; width: 96px; aspect-ratio: 3 / 4;
+    border: 1px dashed var(--line); border-radius: 8px; cursor: crosshair;
+    background:
+      linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px) 0 0 / 100% 25%,
+      linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px) 0 0 / 25% 100%,
+      rgba(255, 255, 255, .02);
+    touch-action: none; user-select: none;
+  }
+  .rcc-pos::after {
+    content: '拖这里选位置'; position: absolute; left: 0; right: 0; bottom: -16px;
+    font-size: 10px; color: var(--muted); text-align: center; white-space: nowrap;
+  }
+  .rcc-pos-dot {
+    position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+    border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, .55), 0 0 8px rgba(53, 208, 224, .6);
+    pointer-events: none;
+  }
+  .rcc-pos-bwrap { display: flex; align-items: flex-end; gap: 10px; padding: 0 8px 18px; }
+  /* Effort 切换 */
+  .rp-effort { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+  .rp-effort-label { font-size: 11px; color: var(--muted); }
+  .rp-eff { opacity: .6; }
+  .rp-eff.active { opacity: 1; border-color: var(--accent); color: var(--accent); }
+  .rp-effort .hint { font-size: 10.5px; flex: 1 1 100%; }
+  .rp-group { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 8px 10px; flex: 0 0 auto; }
+  .rp-group summary {
+    cursor: pointer; font-size: 12px; color: var(--text); font-weight: 600;
+    display: flex; gap: 6px; align-items: center; list-style: none;
+  }
+  .rp-group summary::-webkit-details-marker { display: none; }
+  .rp-group summary::before { content: '▸'; color: var(--muted); font-size: 10px; }
+  .rp-group[open] summary::before { content: '▾'; }
+  .rp-group summary em { font-style: normal; color: var(--accent); font-size: 11px; }
+  .rp-group textarea {
+    width: 100%; margin-top: 8px; padding: 8px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg-soft); color: var(--text); font-size: 12px; font-family: inherit; resize: vertical;
+  }
+  .rp-mini { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+  /* 正负面共用一个窗口，用 tab 切 */
+  .rp-tabs { display: flex; gap: 2px; margin-top: 8px; }
+  .rp-tab {
+    background: transparent; border: 0; color: var(--muted); cursor: pointer;
+    font-size: 12px; padding: 5px 10px; border-radius: 6px 6px 0 0;
+  }
+  .rp-tab.active { background: var(--bg-soft); color: var(--text); font-weight: 600; }
+  .rp-tab em { font-style: normal; color: var(--accent); font-size: 10.5px; }
+  /* 画师方案行 */
+  .rp-preset { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+  .rp-preset select {
+    flex: 1 1 auto; min-width: 0; padding: 5px 7px; border-radius: 7px;
+    border: 1px solid var(--line); background: var(--bg-soft); color: var(--text); font-size: 11.5px;
+  }
+  .rp-group textarea[data-ptab] { margin-top: 0; border-radius: 0 8px 8px 8px; }
+  .rp-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+  .rp-grid2 label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
+  .rp-grid2 input {
+    padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--bg-soft); color: var(--text); font-size: 12px;
+  }
+  .rp-full { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); margin-top: 6px; }
+  .rp-full select {
+    padding: 5px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--bg-soft); color: var(--text); font-size: 12px;
+  }
+  .rt-list-side { max-height: 300px; }
+  .rt-head { display: flex; gap: 6px; margin-top: 8px; }
+  .rt-head select, .rt-head input {
+    padding: 5px 8px; border-radius: 7px; border: 1px solid var(--line);
+    background: var(--bg-soft); color: var(--text); font-size: 12px;
+  }
+  .rt-head select { flex: 0 0 110px; }
+  .rt-head input { flex: 1 1 auto; }
+  .rt-list { display: flex; flex-wrap: wrap; gap: 5px; overflow: auto; padding: 6px 0; align-content: flex-start; }
+  .rl-foot {
+    position: sticky; bottom: 0; margin-top: auto; padding: 8px 0 2px;
+    background: linear-gradient(to top, var(--bg) 70%, transparent); display: flex; gap: 6px;
+  }
+  .rl-foot .btn.wide { flex: 1 1 auto; }
+
+  .runstage { flex: 1 1 0; width: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+  .stage-head { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+  .bigshot {
+    position: relative; flex: 1 1 auto; min-height: 240px;
+    border: 1px solid var(--line); border-radius: 12px; background: #0a0f18; overflow: hidden;
+  }
+  .bigshot img {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: contain; display: block;
+  }
+  .bigshot-empty {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 13px;
+  }
+  .bigactions { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; flex-wrap: wrap; }
+
+  /* 与图片实际显示区严格重合的定位层（object-fit: contain 的黑边要排除）
+     水印蒙版 / 打码框都挂在这层里，用 0~100% 相对坐标，和合成时的原图坐标一致 */
+  .imgbox { position: absolute; pointer-events: none; z-index: 5; }
+  .imgbox > * { pointer-events: auto; }
+
+  /* 大图上的效果蒙版（水印 / 打码都只用半透明块表示，不画真实效果） */
+  .fx-mask {
+    position: absolute; z-index: 6; touch-action: none; user-select: none;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; letter-spacing: .1em;
+    color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .85);
+    border: 1.5px dashed rgba(255, 255, 255, .7); border-radius: 3px;
+  }
+  .wm-mask { background: rgba(125, 135, 160, .42); cursor: grab; }
+  .wm-mask.dragging { cursor: grabbing; }
+  .mosaic-box {
+    background: rgba(53, 208, 224, .30); cursor: move;
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, .16);
+  }
+  .mosaic-box .mb-handle {
+    position: absolute; right: -7px; bottom: -7px; width: 13px; height: 13px;
+    border-radius: 3px; background: var(--accent); cursor: nwse-resize;
+    border: 1px solid rgba(0, 0, 0, .45);
+  }
+  .mosaic-box .mb-label { pointer-events: none; }
+
+  /* 下载：主按钮 + 齿轮菜单 */
+  .dlwrap { position: relative; display: inline-flex; }
+  .dlwrap #rpBigDownload { border-radius: 7px 0 0 7px; }
+  .dlwrap .gear { border-radius: 0 7px 7px 0; border-left: 0; padding: 0 6px; }
+  .dlmenu {
+    position: fixed; z-index: 999; min-width: 210px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
+    padding: 8px 10px; box-shadow: 0 10px 28px rgba(0, 0, 0, .55);
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .dlmenu-title { font-size: 10.5px; color: var(--muted); letter-spacing: .05em; }
+  .dlmenu label { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
+  .dlmenu label .hint { margin-left: auto; font-size: 10px; }
+
+  /* 水印 / 打码：右侧抽屉 */
+  .fx-drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; width: 306px; z-index: 60;
+    background: var(--panel); border-left: 1px solid var(--line);
+    box-shadow: -14px 0 40px rgba(0, 0, 0, .5);
+    display: flex; flex-direction: column;
+    transform: translateX(0); transition: transform .22s ease;
+  }
+  .fx-drawer[hidden] { display: none; }
+  .fx-drawer.closing { transform: translateX(100%); }
+  .fx-head {
+    display: flex; align-items: center; gap: 4px; padding: 10px 10px 8px;
+    border-bottom: 1px solid var(--line); flex: 0 0 auto;
+  }
+  .fx-tab {
+    background: transparent; border: 1px solid transparent; color: var(--muted);
+    padding: 5px 12px; border-radius: 7px; font-size: 12.5px; cursor: pointer; font-weight: 600;
+  }
+  .fx-tab.active { color: var(--text); background: rgba(53, 208, 224, .16); border-color: var(--accent); }
+  .fx-close {
+    margin-left: auto; background: transparent; border: 0; color: var(--muted);
+    font-size: 15px; cursor: pointer; width: 26px; height: 26px; border-radius: 6px;
+  }
+  .fx-close:hover { background: rgba(255, 255, 255, .08); color: var(--text); }
+  .fx-body { flex: 1 1 auto; overflow-y: auto; padding: 12px 12px 20px; }
+  .fx-pane { display: flex; flex-direction: column; gap: 12px; }
+  .fx-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .fx-slider { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .fx-slider > span:first-child, .fx-slider > select { flex: 0 0 auto; }
+  .fx-slider input[type="range"] { flex: 1 1 auto; min-width: 0; }
+  .fx-slider b { min-width: 40px; text-align: right; color: var(--text); font-weight: 600; }
+  .fx-slider select {
+    flex: 1 1 auto; padding: 5px 7px; border-radius: 6px; font-size: 12px;
+    border: 1px solid var(--line); background: var(--bg-soft); color: var(--text);
+  }
+  .fx-hint { font-size: 11px; color: var(--muted); line-height: 1.6; }
+  .fx-actions { display: flex; gap: 6px; margin-top: 4px; }
+  .runstage .ro-list {
+    flex: 0 0 auto; max-height: 132px; min-width: 0;
+    overflow-x: auto; overflow-y: hidden;
+  }
+  .runstage .ro-list .outshot { flex: 0 0 auto; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">🐳</span>
+    <span>标签库</span>
+    <span class="badge" id="tagTotal">0</span>
+  </div>
+
+  <div class="viewtabs">
+    <button class="tab" data-view="run">跑图</button>
+    <button class="tab on" data-view="tags">标签库</button>
+    <button class="tab" data-view="images">例图<span class="tabnum" id="imgTotal">0</span></button>
+  </div>
+
+  <div class="searchbox">
+    <svg viewBox="0 0 24 24" class="ico"><path d="M10 4a6 6 0 104.47 10.03l4.25 4.25 1.41-1.41-4.25-4.25A6 6 0 0010 4zm0 2a4 4 0 110 8 4 4 0 010-8z"/></svg>
+    <input id="search" type="search" placeholder="搜索 tag / 备注…  （Ctrl+K）" autocomplete="off" />
+    <kbd>Ctrl K</kbd>
+  </div>
+
+  <select id="sort" title="排序">
+    <option value="uses">按使用次数</option>
+    <option value="name">按字母</option>
+    <option value="created">按录入时间</option>
+    <option value="recent">按最近修改</option>
+    <option value="weight">按权重</option>
+    <option value="category">按分类</option>
+  </select>
+
+  <div class="actions">
+    <button class="btn" id="btnPaste">＋ 粘贴导入</button>
+    <button class="btn" id="btnRun">🚀 跑图</button>
+    <button class="btn" id="btnArtist">🎨 画师</button>
+    <button class="btn" id="btnImage">🖼 拖图</button>
+    <button class="btn" id="btnWatermark" title="水印工具">🖋 水印</button>
+    <button class="btn" id="btnMosaic" title="打码工具">🧩 打码</button>
+    <button class="btn" id="btnData">⇅ 数据</button>
+    <button class="btn icon" id="btnSettings" title="设置">⚙</button>
+  </div>
+</header>
+
+<main class="layout" id="mainLayout">
+  <aside class="sidebar" id="sidebar">
+    <div class="side-head">
+      <span class="side-head-title">分类</span>
+      <button class="mini" id="sideCollapse" title="收起侧栏">▶</button>
+    </div>
+    <nav class="side-block" id="catNav"></nav>
+    <div class="side-block" id="setsBlock">
+      <div class="side-title">套组 / 模板 <button class="mini" id="btnNewCollection" title="把当前选中的 tag 存成套组">＋</button></div>
+      <div id="collectionList" class="side-list"></div>
+      <div id="templateList" class="side-list"></div>
+    </div>
+    <div class="side-foot">
+      <span id="dbInfo">本地 SQLite</span>
+    </div>
+  </aside>
+
+  <button class="side-expand" id="sideExpand" title="展开分类栏" hidden>◀</button>
+
+  <section class="content">
+    <div class="bulkbar" id="bulkbar">
+      <span id="selCount">已选 0</span>
+      <select id="bulkCategory"><option value="">改分类…</option></select>
+      <button class="btn tiny" id="bulkFav">★ 收藏</button>
+      <button class="btn tiny" id="bulkUnfav">☆ 取消收藏</button>
+      <button class="btn tiny danger" id="bulkDelete">删除</button>
+      <button class="btn tiny" id="bulkClear">取消选择</button>
+      <span class="grow"></span>
+      <button class="btn tiny" id="bulkAllOffline">重跑离线分类</button>
+      <button class="btn tiny" id="bulkAllAi">AI 兜底分类</button>
+    </div>
+
+    <div id="grid" class="grid"></div>
+    <div id="empty" class="empty" hidden>
+      <div class="empty-emoji">🐋</div>
+      <p>这里还空空的。把你在 NovelAI 里常用的提示词粘进来，我会自动分好类。</p>
+      <button class="btn primary" id="emptyPaste">粘贴导入</button>
+    </div>
+
+    <div id="runPane" class="runpane" hidden>
+      <aside class="runleft" id="runLeft">
+        <div class="rl-head">
+          <span class="rl-title">🚀 跑图</span>
+          <span class="hint" id="rpStatus"></span>
+          <button class="btn primary small" id="rpGo">▶ 开跑</button>
+          <button class="btn small danger" id="rpStop" hidden>停止</button>
+          <button class="mini" id="rpCollapse" title="收起左栏">◀</button>
+        </div>
+        <div class="rl-acct" id="rpAcct">
+          <div id="rpAnlas">—</div>
+        </div>
+
+        <details class="rp-group" open>
+          <summary>提示词 <em id="rpPosN">0</em></summary>
+          <div class="rp-tabs">
+            <button class="rp-tab active" data-ptab="pos">正向 <em id="rpPosN2">0</em></button>
+            <button class="rp-tab" data-ptab="neg">负面</button>
+          </div>
+          <textarea id="rpPos" data-ptab="pos" rows="7" spellcheck="false" placeholder="点右边 tag 库的标签就会加到这里…"></textarea>
+          <textarea id="rpNeg" data-ptab="neg" rows="7" spellcheck="false" hidden placeholder="留空 = 用默认负面"></textarea>
+          <div class="rp-mini">
+            <button class="mini" id="rpPosClear">清空</button>
+            <button class="mini" id="rpPosCopy">复制</button>
+            <button class="mini" id="rpNegPreset">重度负面</button>
+          </div>
+        </details>
+
+        <details class="rp-group" open>
+          <summary>画师区 <em id="rpArtistN">48</em></summary>
+          <div class="rp-preset">
+            <select id="rpArtistPreset" title="切换到已保存的画师方案"><option value="">（方案）</option></select>
+            <button class="mini" id="rpArtistSavePreset" title="把当前画师区存成方案">＋存</button>
+            <button class="mini danger" id="rpArtistDelPreset" title="删除当前选中的方案">删</button>
+          </div>
+          <textarea id="rpArtistText" rows="5" spellcheck="false" placeholder="点 artist 分类的 tag 会加到这儿…"></textarea>
+          <div class="rp-mini">
+            <label class="chk"><input type="checkbox" id="rpUseArtist" checked /> 参与生成</label>
+            <button class="mini" id="rpArtistClear">清空</button>
+          </div>
+        </details>
+
+        <details class="rp-group">
+          <summary>参数</summary>
+          <div class="rp-grid2">
+            <label>宽<input id="rpW" type="number" value="832" step="64" min="256" /></label>
+            <label>高<input id="rpH" type="number" value="1216" step="64" min="256" /></label>
+            <label>步数<input id="rpSteps" type="number" value="28" min="1" max="50" /></label>
+            <label>引导<input id="rpScale" type="number" value="5" step="0.5" /></label>
+            <label>种子<input id="rpSeed" type="number" placeholder="随机" title="留空 = 每张随机（跟官网一样）；填数字 = 固定种子，能复现同一张" /></label>
+            <label>张数<input id="rpN" type="number" value="1" min="1" max="20" /></label>
+          </div>
+          <div class="rp-grid3">
+            <label class="rp-full">采样器
+              <select id="rpSampler">
+                <option value="k_euler_ancestral">Euler Ancestral</option>
+                <option value="k_euler">Euler</option>
+                <option value="k_dpmpp_2m">DPM++ 2M</option>
+                <option value="k_dpmpp_2s_ancestral">DPM++ 2S Ancestral</option>
+                <option value="k_dpmpp_sde">DPM++ SDE</option>
+                <option value="k_dpmpp_2m_sde">DPM++ 2M SDE</option>
+                <option value="k_dpmpp_2m_sde_ka">DPM++ 2M SDE Karras</option>
+                <option value="k_heun">Heun</option>
+                <option value="k_dpm_2">DPM2</option>
+                <option value="ddpm">DDPM</option>
+              </select>
+            </label>
+            <label class="rp-full">噪声调度
+              <select id="rpNoise">
+                <option value="karras">Karras</option>
+                <option value="native">Native</option>
+                <option value="exponential">Exponential</option>
+                <option value="polyexponential">Polyexponential</option>
+              </select>
+            </label>
+          </div>
+          <div class="rp-grid2">
+            <label>CFG Rescale<input id="rpCfgRescale" type="number" value="0" min="0" max="1" step="0.02" title="0 = 关闭；0.5 以上会弱化引导强度" /></label>
+            <label>UC Preset
+              <select id="rpUcPreset" title="NAI 内置的负面预设">
+                <option value="0">Heavy</option>
+                <option value="1">Light</option>
+                <option value="2">Human Focus</option>
+                <option value="3">None</option>
+              </select>
+            </label>
+          </div>
+          <div class="rp-toggles">
+            <label class="chk"><input type="checkbox" id="rpQuality" checked /> 质量词</label>
+            <label class="chk off" title="V5 不支持 SMEA，开了会直接报 500"><input type="checkbox" id="rpSmea" disabled /> SMEA<span class="rp-no">V5 不支持</span></label>
+            <label class="chk off" title="V5 不支持 SMEA DYN"><input type="checkbox" id="rpSmeaDyn" disabled /> SMEA DYN<span class="rp-no">V5 不支持</span></label>
+            <label class="chk"><input type="checkbox" id="rpDynTh" /> 动态阈值</label>
+          </div>
+          <div class="rp-mini">
+            <button class="mini" data-rsize="832x1216">竖</button>
+            <button class="mini" data-rsize="1216x832">横</button>
+            <button class="mini" data-rsize="1024x1024">方</button>
+          </div>
+          <div class="rp-effort">
+            <span class="rp-effort-label">Effort</span>
+            <button class="mini rp-eff" data-effort="high">High</button>
+            <button class="mini rp-eff active" data-effort="medium">Medium</button>
+            <span class="hint" id="rpEffortHint"></span>
+          </div>
+        </details>
+
+        <details class="rp-group" id="rpRefGroup">
+          <summary>角色参考 <em id="rpRefN">0</em></summary>
+          <div class="rp-ref-hint">
+            传一张图，让 NAI 照着这张的角色 / 服装 / 画风来画（V5 Precise Reference）。<br />
+            每张参考图会额外消耗 Anlas；参考图不会保存，刷新页面要重传。
+          </div>
+          <input type="file" id="rpRefFile" accept="image/*" multiple hidden />
+          <div class="rp-mini">
+            <button class="mini" id="rpRefAdd">＋ 添加参考图</button>
+            <button class="mini" id="rpRefClear">清空</button>
+          </div>
+          <div id="rpRefList"></div>
+        </details>
+
+        <details class="rp-group" id="rpTokenGroup">
+          <summary>🔑 Token <em id="rpTokenState">…</em></summary>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:6px;line-height:1.5">
+            NAI 的 persistent token（pst- 开头）。换号或失效时在这里换，保存后立即生效。
+          </div>
+          <input id="rpTokenInput" type="password" class="rp-full" placeholder="pst-…" autocomplete="off" spellcheck="false" />
+          <div class="rp-mini" style="margin-top:6px">
+            <button class="mini" id="rpTokenSave">保存</button>
+            <button class="mini" id="rpTokenShow">显示</button>
+          </div>
+        </details>
+
+        <details class="rp-group" open>
+          <summary>角色分段 <button class="mini" id="rpCollapseAll" title="折叠/展开所有角色卡">⇕</button> <button class="mini" id="rpAddChar">＋</button></summary>
+          <div class="rp-posmode">
+            <span>Position</span>
+            <button class="rp-pm on" data-pm="auto" title="不指定坐标，让模型自己决定角色站在哪（跟官网 AI's Choice 一样）">AI's Choice</button>
+            <button class="rp-pm" data-pm="custom" title="手动指定每个角色的位置">Custom</button>
+          </div>
+          <div id="rpCharList"></div>
+        </details>
+
+        <details class="rp-group" id="rpTagsGroup">
+          <summary>tag 库（点一下进提示词）</summary>
+          <div class="rt-head">
+            <select id="rpCat"><option value="">全部分类</option></select>
+            <input id="rpSearch" type="search" placeholder="搜 tag…" />
+          </div>
+          <div class="rt-list rt-list-side" id="rpGrid"></div>
+        </details>
+      </aside>
+
+      <button class="rl-expand" id="rpExpand" title="展开左栏" hidden>▶</button>
+
+      <section class="runstage">
+        <div class="stage-head">
+          <span class="hint" id="rpOutCount"></span>
+          <span class="grow"></span>
+          <span class="hint" id="rpBigName"></span>
+        </div>
+        <div class="bigshot" id="rpBigWrap">
+          <div class="bigshot-empty">跑出来的图会显示在这里 —— 点下面的缩略图也能换</div>
+        </div>
+        <div class="bigactions">
+          <span class="dlwrap">
+            <button class="btn tiny" id="rpBigDownload">⤓ 下载</button>
+            <button class="btn tiny gear" id="rpBigDownloadGear" title="下载选项">⚙</button>
+            <div class="dlmenu" id="rpDlMenu" hidden>
+              <div class="dlmenu-title">下载时附加</div>
+              <label><input type="checkbox" id="dlOptWatermark" /> 加水印<span class="hint" id="dlWmState"></span></label>
+              <label><input type="checkbox" id="dlOptMosaic" /> 打码<span class="hint" id="dlMosaicState"></span></label>
+              <label><input type="checkbox" id="dlOptClean" checked /> 干净（去元数据）</label>
+              <label><input type="checkbox" id="dlOptFake" /> 加假 tag（伪造 NAI 元数据）</label>
+            </div>
+          </span>
+          <button class="btn tiny" id="rpBigUpscale" title="4 倍放大，消耗 Anlas">🔍 放大 4×</button>
+          <button class="btn tiny" id="rpBigImg2img" title="按当前提示词重绘一遍，消耗 Anlas">✨ 精修</button>
+          <button class="btn tiny" id="rpBigFx" title="水印 / 打码">🎛 水印 · 打码</button>
+        </div>
+        <div class="ro-list" id="rpOutList"></div>
+      </section>
+    </div>
+
+    <div id="imagePane" class="imagepane" hidden>
+      <div class="imgbar">
+        <span class="pill" id="imgStat">0 张</span>
+        <div class="modes">
+          <button class="mode on" data-mode="wall">图片墙</button>
+          <button class="mode" data-mode="album">相似图集</button>
+        </div>
+        <input type="search" id="imgSearch" placeholder="搜文件名 / 目录 / 提示词" />
+        <select id="imgPerson"><option value="">全部人物</option></select>
+        <select id="imgSort">
+          <option value="new">按导入顺序</option>
+          <option value="random">随机看看</option>
+        </select>
+        <div class="sizes" title="例图大小">
+          <button class="sz" data-size="small">小</button>
+          <button class="sz on" data-size="medium">中</button>
+          <button class="sz" data-size="large">大</button>
+        </div>
+        <label class="chk" title="显示 SFW"><input type="checkbox" id="chkSfw" checked /> SFW</label>
+        <label class="chk" title="显示 NSFW"><input type="checkbox" id="chkNsfw" checked /> NSFW</label>
+        <label class="chk"><input type="checkbox" id="imgFavOnly" /> 只看收藏</label>
+        <button class="btn tiny" id="btnScan">＋ 扫描文件夹</button>
+        <button class="btn tiny" id="btnRebuildClusters" hidden>重新分组</button>
+        <span class="hint" id="scanStatus"></span>
+        <button class="btn tiny" id="imgFilterClear" hidden>✕ 清除tag筛选</button>
+      </div>
+      <div id="imageGrid" class="imgrid"></div>
+      <div id="albumList" class="albumlist" hidden></div>
+      <div class="imgmore"><button class="btn tiny" id="btnMoreImages" hidden>加载更多</button></div>
+      <div class="imgmore"><button class="btn tiny" id="btnMoreAlbums" hidden>更多图集</button></div>
+    </div>
+
+    <div id="toolPane" class="toolpane" hidden>
+      <div class="toolpane-bar">
+        <button class="btn tiny" id="toolBack">← 返回标签库</button>
+        <b id="toolTitle">工具</b>
+        <span class="grow"></span>
+        <button class="btn tiny" id="toolReload" title="重新载入">↻</button>
+      </div>
+      <iframe id="toolFrame" title="工具"></iframe>
+    </div>
+  </section>
+</main>
+
+<footer class="composer" id="composer">
+  <div class="composer-head">
+    <span class="composer-title">拼装器</span>
+    <span class="pill" id="composerCount">0 个 tag</span>
+    <span class="grow"></span>
+    <button class="btn tiny" id="btnSaveCollection">存为套组</button>
+    <button class="btn tiny danger" id="btnClearSel">清空</button>
+  </div>
+  <div class="chips" id="selChips"></div>
+  <div class="prompt-area">
+    <label class="prompt-box">
+      <span>正向<button class="mini copy" data-copy="pos" title="复制正向">⧉</button></span>
+      <textarea id="posPrompt" rows="3" spellcheck="false" placeholder="点上面的 tag 就能拼出提示词…"></textarea>
+    </label>
+    <label class="prompt-box">
+      <span>负面<button class="mini copy" data-copy="neg" title="复制负面">⧉</button></span>
+      <textarea id="negPrompt" rows="3" spellcheck="false" placeholder="负面词会出现在这里…"></textarea>
+    </label>
+  </div>
+</footer>
+
+<div class="modal-backdrop" id="backdrop" hidden>
+  <div class="modal" id="modal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <h2 id="modalTitle">标题</h2>
+      <button class="btn icon" id="modalClose">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<aside class="fx-drawer" id="rpFxDrawer" hidden>
+  <div class="fx-head">
+    <button class="fx-tab active" data-fx="watermark">水印</button>
+    <button class="fx-tab" data-fx="mosaic">打码</button>
+    <button class="fx-close" id="rpFxClose" title="关闭">✕</button>
+  </div>
+  <div class="fx-body">
+    <div class="fx-pane" data-fx="watermark">
+      <div class="fx-row">
+        <span>水印图</span>
+        <button class="mini" id="fxWmPick">选择…</button>
+        <span class="hint" id="fxWmState">未选</span>
+      </div>
+      <label class="fx-slider">
+        <span>大小</span>
+        <input type="range" id="fxWmScale" min="5" max="60" step="1" value="22" />
+        <b id="fxWmScaleV">22%</b>
+      </label>
+      <label class="fx-slider">
+        <span>旋转</span>
+        <input type="range" id="fxWmRot" min="-45" max="45" step="1" value="0" />
+        <b id="fxWmRotV">0°</b>
+      </label>
+      <label class="fx-slider">
+        <span>透明度</span>
+        <input type="range" id="fxWmOpacity" min="10" max="100" step="1" value="85" />
+        <b id="fxWmOpacityV">85%</b>
+      </label>
+      <div class="fx-hint">贴右下角。这里的参数就是「下载 → 加水印」用的那套，勾上齿轮里的「加水印」才生效。</div>
+      <div class="fx-actions">
+        <button class="mini" id="fxWmPreview">按当前参数下载一份看看</button>
+      </div>
+    </div>
+
+    <div class="fx-pane" data-fx="mosaic" hidden>
+      <label class="fx-slider">
+        <span>模式</span>
+        <select id="fxMosaicMode">
+          <option value="mosaic">马赛克</option>
+          <option value="blur">高斯模糊</option>
+          <option value="black">涂黑</option>
+        </select>
+      </label>
+      <label class="fx-slider">
+        <span>强度</span>
+        <input type="range" id="fxMosaicStrength" min="2" max="80" step="1" value="16" />
+        <b id="fxMosaicStrengthV">16</b>
+      </label>
+      <div class="fx-row">
+        <span>范围</span>
+        <b id="fxMosaicState" style="color:var(--text)">整图</b>
+      </div>
+      <div class="fx-actions">
+        <button class="mini" id="fxMosaicBox">框选局部</button>
+        <button class="mini" id="fxMosaicReset">改回整图</button>
+      </div>
+      <div class="fx-hint">点「框选局部」后，在图上拖出一个框（拖框移动、拖右下角改大小），然后「应用并下载」就只处理框里那块。</div>
+      <div class="fx-actions">
+        <button class="mini" id="fxMosaicApply">应用并下载</button>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<script type="module" src="/app.js?v=261226a"></script>
+</body>
+</html>

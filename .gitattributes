@@ -1,0 +1,7 @@
+# 文本统一进库为 LF；Windows 启动脚本检出为 CRLF
+* text=auto
+*.cmd text eol=crlf
+*.sh text eol=lf
+*.png binary
+*.onnx binary
+*.wasm binary

@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>鲸鱼打码器 · 马赛克笔刷 / 批量打码</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">🐋</span>
+    <span class="titles"><b>鲸鱼打码器</b><small>纯前端 · 图片不出本机</small></span>
+  </div>
+  <div class="top-actions">
+    <button class="btn" id="btnOpen">打开图片</button>
+    <button class="btn" id="btnUndo" title="Ctrl + Z" disabled>撤销</button>
+    <button class="btn" id="btnRedo" title="Ctrl + Shift + Z" disabled>重做</button>
+    <button class="btn" id="btnReset" disabled>全部重置</button>
+    <span class="divider"></span>
+    <button class="btn primary" id="btnPng" disabled>导出 PNG</button>
+    <button class="btn" id="btnJpg" disabled>导出 JPG</button>
+  </div>
+</header>
+
+<main>
+  <aside class="panel">
+    <section class="group">
+      <button class="btn brush-btn" id="btnBrush" type="button">
+        <span class="brush-ico">🌀</span>
+        <span class="brush-txt"><b>马赛克笔刷</b><small>按住左键直接涂 · <kbd>M</kbd></small></span>
+      </button>
+    </section>
+
+    <section class="group">
+      <h3>打码方式 <span class="keys"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span></h3>
+      <div class="seg" id="segTool">
+        <button type="button" data-tool="mosaic" class="on">马赛克</button>
+        <button type="button" data-tool="blur">高斯模糊</button>
+        <button type="button" data-tool="solid">纯色遮挡</button>
+      </div>
+    </section>
+
+    <section class="group">
+      <h3>涂抹方式 <span class="keys"><kbd>R</kbd><kbd>B</kbd></span></h3>
+      <div class="seg" id="segShape">
+        <button type="button" data-shape="rect" class="on">矩形框选</button>
+        <button type="button" data-shape="free">自由涂抹</button>
+      </div>
+    </section>
+
+    <section class="group" id="grpBlock">
+      <h3>马赛克块大小 <span class="val" id="valBlock">14 px</span></h3>
+      <input type="range" id="rngBlock" min="3" max="80" step="1" value="14" />
+    </section>
+
+    <section class="group hidden" id="grpRadius">
+      <h3>模糊半径 <span class="val" id="valRadius">12 px</span></h3>
+      <input type="range" id="rngRadius" min="2" max="60" step="1" value="12" />
+    </section>
+
+    <section class="group hidden" id="grpColor">
+      <h3>遮挡颜色</h3>
+      <div class="colors" id="colors">
+        <button type="button" class="swatch on" data-color="#000000" style="--c:#000000"></button>
+        <button type="button" class="swatch" data-color="#ffffff" style="--c:#ffffff"></button>
+        <button type="button" class="swatch" data-color="#123a5c" style="--c:#123a5c"></button>
+        <button type="button" class="swatch" data-color="#ff4d6d" style="--c:#ff4d6d"></button>
+        <label class="swatch custom" title="自定义颜色"><input type="color" id="colorPicker" value="#000000" /></label>
+      </div>
+    </section>
+
+    <section class="group hidden" id="grpSize">
+      <h3>笔刷大小 <span class="val" id="valSize">40 px</span></h3>
+      <input type="range" id="rngSize" min="8" max="300" step="1" value="40" />
+      <p class="note">也可以按 <kbd>[</kbd> <kbd>]</kbd> 快速调粗细。</p>
+    </section>
+
+    <section class="group hidden" id="grpFeather">
+      <h3>边缘羽化 <span class="val" id="valFeather">0 px</span></h3>
+      <input type="range" id="rngFeather" min="0" max="24" step="1" value="0" />
+      <p class="note">0 = 硬边；调大后笔迹边缘变柔和（打码区域仍完整覆盖笔迹）。</p>
+    </section>
+
+    <section class="group">
+      <h3>打码强度</h3>
+      <div class="zoomrow">
+        <select id="selStrength" class="sel" title="只决定块大小，按图片尺寸自动换算">
+          <option value="light">轻（块更细，画面更干净）</option>
+          <option value="std" selected>标准</option>
+          <option value="strong">强（投稿最保险）</option>
+        </select>
+        <button class="btn tiny" id="btnReapply" type="button" title="按当前块大小 / 羽化重打当前图">重打</button>
+      </div>
+      <h4>外扩余量 <span class="val" id="valGrow">0 px</span></h4>
+      <input type="range" id="rngGrow" min="0" max="40" step="1" value="0" />
+      <p class="note">0 = 紧贴选区 / 检测框，**不会糊到目标以外**；想留点安全边再往上调，拖动即时生效。</p>
+    </section>
+
+    <section class="group">
+      <h3>PIXIV 合规 <span class="tag">重点</span></h3>
+      <div class="zoomrow">
+        <button class="btn tiny grow" id="btnPixivPreset" type="button">合规预设</button>
+        <button class="btn tiny grow" id="btnComply" type="button" disabled>一键合规化</button>
+      </div>
+      <p class="note" id="auditNote">载入图片后自动体检遮盖强度。</p>
+      <div class="checklist" id="checklist">
+        <label class="check"><input type="checkbox" data-g="g1" /> 生殖器 / 可联想部位</label>
+        <label class="check"><input type="checkbox" data-g="g2" /> 生殖器结合 / 插入部位</label>
+        <label class="check"><input type="checkbox" data-g="g3" /> 肛门结合 / 插入部位</label>
+        <label class="check"><input type="checkbox" data-g="g4" /> 切断 / 伤口 / 断面详细描写</label>
+      </div>
+      <div class="zoomrow">
+        <select id="selDetectSize" class="sel" title="检测输入尺寸：越大越不容易漏小目标，但更慢">
+          <option value="640">检测 640（快）</option>
+          <option value="1024" selected>检测 1024（推荐）</option>
+          <option value="1536">检测 1536（细）</option>
+        </select>
+      </div>
+      <label class="check"><input type="checkbox" id="chkDetectNipple" /> 检测到乳头也一并遮盖</label>
+      <div class="zoomrow">
+        <select id="selDetectBgr" class="sel" title="如果总是漏检，试着换通道顺序">
+          <option value="rgb" selected>通道 RGB（默认）</option>
+          <option value="bgr">通道 BGR（漏检时试）</option>
+        </select>
+      </div>
+      <div class="zoomrow">
+        <button class="btn tiny grow" id="btnCheckAll" type="button">本图四类已确认</button>
+        <button class="btn tiny grow" id="btnDetect" type="button" disabled>自动检测打码</button>
+      </div>
+      <p class="note" id="detectNote">「自动检测」要外接模型：<code>MosaicTool.registerDetector(fn)</code>。返回的框会按合规强度自动打码并登记清单，用法见 README。</p>
+    </section>
+
+    <section class="group">
+      <h3>视图</h3>
+      <div class="zoomrow">
+        <button class="btn tiny" id="btnZoomOut" type="button">−</button>
+        <span class="zoomval" id="zoomVal">100%</span>
+        <button class="btn tiny" id="btnZoomIn" type="button">+</button>
+      </div>
+      <div class="zoomrow">
+        <button class="btn tiny grow" id="btnFit" type="button">适应窗口</button>
+        <button class="btn tiny grow" id="btnActual" type="button">1:1</button>
+      </div>
+    </section>
+
+    <section class="group">
+      <h3>图片列表 <span class="val" id="valBatch">0 张</span></h3>
+      <div class="thumbs" id="thumbs"></div>
+      <div class="zoomrow">
+        <button class="btn tiny grow" id="btnAddBatch" type="button">添加图片</button>
+        <button class="btn tiny grow" id="btnClearBatch" type="button">清空</button>
+      </div>
+      <button class="btn wide" id="btnApplyAll" type="button" disabled>把当前打码套用到全部</button>
+      <label class="check"><input type="checkbox" id="chkScale" checked /> 尺寸不同时按比例缩放</label>
+      <div class="zoomrow">
+        <select id="selFormat" class="sel">
+          <option value="png">PNG（无损）</option>
+          <option value="jpeg">JPG（体积小）</option>
+        </select>
+        <input type="text" id="txtSuffix" class="txt" value="-打码" maxlength="12" title="文件名后缀" />
+      </div>
+      <button class="btn wide primary" id="btnZip" type="button" disabled>批量导出 ZIP</button>
+      <button class="btn wide" id="btnSaveAll" type="button" disabled>逐张下载</button>
+      <p class="note">可以一次选／拖多张图，每张各自保存自己的打码；打包 ZIP 全程离线。</p>
+    </section>
+
+    <section class="group">
+      <h3>智能 <span class="tag">实验</span></h3>
+      <button class="btn wide" id="btnFace" type="button" disabled>自动识别人脸打码</button>
+      <p class="note" id="faceNote">依赖浏览器内置 FaceDetector；不支持时请手动框选。</p>
+    </section>
+
+    <section class="group">
+      <h3>导出当前图</h3>
+      <h4>JPG 质量 <span class="val" id="valQ">92%</span></h4>
+      <input type="range" id="rngQ" min="50" max="100" step="1" value="92" />
+      <button class="btn wide" id="btnCopy" type="button" disabled>复制到剪贴板</button>
+      <p class="note">导出会重新编码，EXIF / GPS 等元数据会被自动丢弃。</p>
+    </section>
+  </aside>
+
+  <section class="stage" id="stage">
+    <div class="canvas-wrap" id="canvasWrap">
+      <canvas id="canvas"></canvas>
+      <div class="brush-ring" id="brushRing"></div>
+    </div>
+
+    <div class="dropzone" id="dropzone">
+      <div class="dz-inner">
+        <div class="dz-icon">🐋</div>
+        <h2>把图片拖进来</h2>
+        <p>可以一次拖多张　／　<button class="link" id="btnOpen2" type="button">选择文件</button>　／　<kbd>Ctrl</kbd>+<kbd>V</kbd> 粘贴</p>
+        <p class="dz-sub">图片只在本机浏览器里处理，不会上传到任何服务器。</p>
+      </div>
+    </div>
+
+    <input type="file" id="fileInput" accept="image/*" multiple hidden />
+  </section>
+</main>
+
+<div class="statusbar">
+  <span id="statInfo">未载入图片</span>
+  <span class="spacer"></span>
+  <span id="statTip">按住左键拖出打码区域 · <kbd>Esc</kbd> 取消当前操作</span>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="app.js"></script>
+<script>
+// 从标签库跳过来时自动载入 ?img=<url>（跑图结果直接丢进来打码）
+(function () {
+  var p = new URLSearchParams(location.search);
+  var src = p.get('img');
+  if (!src) return;
+  fetch(src)
+    .then(function (r) { return r.blob(); })
+    .then(function (b) {
+      var name = src.split('name=')[1] || 'image.png';
+      try { name = decodeURIComponent(name); } catch (e) {}
+      var f = new File([b], name, { type: b.type || 'image/png' });
+      setTimeout(function () {
+        if (window.MosaicTool && window.MosaicTool.addFiles) window.MosaicTool.addFiles([f]);
+      }, 300);
+    })
+    .catch(function (e) { console.warn('自动载入失败', e); });
+})();
+</script>
+</body>
+</html>
